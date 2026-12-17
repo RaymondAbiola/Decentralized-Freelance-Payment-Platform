@@ -209,6 +209,7 @@ pub enum DisputeError {
     Paused = 14,
     ArbitratorExists = 15,
     ArbitratorNotFound = 16,
+    InvalidShares = 17,
 }
 
 // ---------------------------------------------------------------------------
@@ -535,6 +536,35 @@ impl DisputeContract {
         Ok(id)
     }
 
+    /// The split has to pay out exactly what the escrow still holds.
+    fn require_exact_split(
+        env: &Env,
+        dispute: &DisputeData,
+        client_share: i128,
+        freelancer_share: i128,
+    ) -> Result<(), DisputeError> {
+        let escrow: EscrowData = EscrowClient::new(env, &dispute.escrow_contract)
+            .try_get(&dispute.escrow_id)
+            .map_err(|_| DisputeError::EscrowNotFound)?
+            .map_err(|_| DisputeError::EscrowNotFound)?;
+
+        let mut remaining: i128 = 0;
+        for milestone in escrow.milestones.iter() {
+            remaining = milestone
+                .amount
+                .checked_sub(milestone.released_amount)
+                .and_then(|unpaid| remaining.checked_add(unpaid))
+                .ok_or(DisputeError::Overflow)?;
+        }
+        let total = client_share
+            .checked_add(freelancer_share)
+            .ok_or(DisputeError::Overflow)?;
+        if total != remaining {
+            return Err(DisputeError::InvalidShares);
+        }
+        Ok(())
+    }
+
     /// A panel member approves a specific split for a raised dispute.
     ///
     /// Approvals are per `(dispute_id, arbitrator)` and can be changed by calling
@@ -558,7 +588,7 @@ impl DisputeContract {
             return Err(DisputeError::Unauthorized);
         }
         if client_share < 0 || freelancer_share < 0 {
-            return Err(DisputeError::EscrowRejected);
+            return Err(DisputeError::InvalidShares);
         }
         let panel_version: u32 = env
             .storage()
@@ -573,6 +603,8 @@ impl DisputeContract {
         Self::require_escrow_disputed(&env, &dispute)?;
 
         let key = DataKey::Approval(dispute_id, panel_version, arbitrator.clone());
+        // Checked before any write, so a bad split can't gather votes.
+        Self::require_exact_split(&env, &dispute, client_share, freelancer_share)?;
         env.storage().persistent().set(
             &key,
             &Proposal {

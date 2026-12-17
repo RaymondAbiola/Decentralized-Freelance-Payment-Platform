@@ -58,7 +58,9 @@ with a configurable timelock escape hatch if they never do.
 
 `approve` and `arbitrate` accept a dispute in either `Raised` or `UnderReview`;
 once `Resolved`, both return `InvalidStatus`. A rejected approval (non-panelist,
-negative share, paused) does not change the status.
+bad split, paused) does not change the status. `approve` returns `InvalidShares`
+for a negative share or a split that does not add up to the escrow's remaining
+balance, and `Overflow` if the sum does not fit.
 
 ## Why these choices
 

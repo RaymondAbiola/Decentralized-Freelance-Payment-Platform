@@ -576,15 +576,29 @@ fn arbitrate_ignores_approvals_for_a_different_split() {
 }
 
 #[test]
-fn arbitrate_with_invalid_shares_is_rejected_by_escrow() {
+fn approve_rejects_shares_that_do_not_match_the_balance() {
     let f = setup();
     let (_, dispute_id) = f.raised();
-    // 400 + 400 != 1000 held in escrow; the panel approves, escrow rejects.
-    f.dispute_client()
-        .approve(&dispute_id, &f.arbitrator(), &400, &400);
-    let res = f.dispute_client().try_arbitrate(&dispute_id, &400, &400);
-    assert!(matches!(res, Err(Ok(DisputeError::EscrowRejected))));
-    // Nothing moved.
+    let arbitrator = f.arbitrator();
+    // 1000 is held in escrow: short, over, and negative splits are all refused.
+    for (client_share, freelancer_share) in [(400, 400), (600, 600), (-1, 1_001)] {
+        let res = f.dispute_client().try_approve(
+            &dispute_id,
+            &arbitrator,
+            &client_share,
+            &freelancer_share,
+        );
+        assert!(matches!(res, Err(Ok(DisputeError::InvalidShares))));
+    }
+    let res = f
+        .dispute_client()
+        .try_approve(&dispute_id, &arbitrator, &i128::MAX, &1);
+    assert!(matches!(res, Err(Ok(DisputeError::Overflow))));
+
+    assert_eq!(
+        f.dispute_client().get(&dispute_id).status,
+        DisputeStatus::Raised
+    );
     assert_eq!(f.balance(&f.escrow), 1_000);
 }
 
