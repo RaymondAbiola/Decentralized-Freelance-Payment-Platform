@@ -49,8 +49,8 @@ describe("friendlyContractError", () => {
   });
 
   it("covers every DisputeError discriminant", () => {
-    // contracts/dispute/src/lib.rs declares 1..=17.
-    for (let code = 1; code <= 17; code++) {
+    // contracts/dispute/src/lib.rs declares 1..=18.
+    for (let code = 1; code <= 18; code++) {
       expect(DISPUTE_ERROR_MESSAGES[code]).toBeTruthy();
     }
   });

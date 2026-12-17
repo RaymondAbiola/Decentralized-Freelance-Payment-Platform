@@ -576,6 +576,24 @@ fn arbitrate_ignores_approvals_for_a_different_split() {
 }
 
 #[test]
+fn raise_rejects_blank_or_oversized_reasons() {
+    let f = setup();
+    let id = f.disputed();
+    let too_long = [b'a'; 1_001];
+    let too_long = core::str::from_utf8(&too_long).unwrap();
+    for text in ["", " \t\r\n ", too_long] {
+        let reason = String::from_str(&f.env, text);
+        let res = f
+            .dispute_client()
+            .try_raise(&id, &f.escrow, &f.client, &reason);
+        assert!(matches!(res, Err(Ok(DisputeError::InvalidReason))));
+    }
+    // Exactly at the cap is accepted.
+    let reason = String::from_str(&f.env, &too_long[..1_000]);
+    f.dispute_client().raise(&id, &f.escrow, &f.client, &reason);
+}
+
+#[test]
 fn approve_rejects_shares_that_do_not_match_the_balance() {
     let f = setup();
     let (_, dispute_id) = f.raised();

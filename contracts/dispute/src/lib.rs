@@ -51,6 +51,9 @@ const DAY_IN_LEDGERS: u32 = 17_280;
 const TTL_THRESHOLD: u32 = 30 * DAY_IN_LEDGERS;
 const TTL_EXTEND_TO: u32 = 90 * DAY_IN_LEDGERS;
 
+/// Longest `reason` that `raise` accepts, in bytes. The backend uses the same cap.
+pub const MAX_DISPUTE_REASON_LENGTH: u32 = 1_000;
+
 // ---------------------------------------------------------------------------
 // Data types
 // ---------------------------------------------------------------------------
@@ -210,6 +213,7 @@ pub enum DisputeError {
     ArbitratorExists = 15,
     ArbitratorNotFound = 16,
     InvalidShares = 17,
+    InvalidReason = 18,
 }
 
 // ---------------------------------------------------------------------------
@@ -475,6 +479,7 @@ impl DisputeContract {
     ) -> Result<u64, DisputeError> {
         Self::require_not_paused(&env)?;
         raised_by.require_auth();
+        Self::validate_reason(&reason)?;
 
         // Scope the duplicate guard by the escrow contract as well as the id.
         // Keying on `escrow_id` alone permanently blocked the same id on any
@@ -534,6 +539,21 @@ impl DisputeContract {
         }
         .publish(&env);
         Ok(id)
+    }
+
+    /// Not empty, not only ASCII whitespace, and within the length cap.
+    fn validate_reason(reason: &String) -> Result<(), DisputeError> {
+        let len = reason.len();
+        if len == 0 || len > MAX_DISPUTE_REASON_LENGTH {
+            return Err(DisputeError::InvalidReason);
+        }
+        let mut buf = [0u8; MAX_DISPUTE_REASON_LENGTH as usize];
+        let bytes = &mut buf[..len as usize];
+        reason.copy_into_slice(bytes);
+        if bytes.iter().all(u8::is_ascii_whitespace) {
+            return Err(DisputeError::InvalidReason);
+        }
+        Ok(())
     }
 
     /// The split has to pay out exactly what the escrow still holds.
