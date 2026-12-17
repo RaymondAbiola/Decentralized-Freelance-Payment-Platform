@@ -107,6 +107,8 @@ pub enum DataKey {
     /// share an id: the same `escrow_id` on a different escrow contract (a
     /// redeploy, or a second instance) is an unrelated escrow.
     EscrowDispute(Address, u64),
+    /// The only address `init` accepts as admin, set by the constructor.
+    ExpectedAdmin,
 }
 
 // ---------------------------------------------------------------------------
@@ -225,6 +227,14 @@ pub struct DisputeContract;
 
 #[contractimpl]
 impl DisputeContract {
+    /// Runs inside the deploy transaction and records who may call `init`, so
+    /// nobody else can claim a freshly deployed contract in between.
+    pub fn __constructor(env: Env, admin: Address) {
+        env.storage()
+            .instance()
+            .set(&DataKey::ExpectedAdmin, &admin);
+    }
+
     /// One-time initialisation: set the admin, arbitrator panel and threshold.
     ///
     /// Every panel member must authorize, so a third party cannot take over the
@@ -238,6 +248,10 @@ impl DisputeContract {
         admin.require_auth();
         if env.storage().instance().has(&DataKey::Arbitrators) {
             return Err(DisputeError::AlreadyInitialized);
+        }
+        let expected: Option<Address> = env.storage().instance().get(&DataKey::ExpectedAdmin);
+        if expected != Some(admin.clone()) {
+            return Err(DisputeError::Unauthorized);
         }
         Self::validate_panel(&env, &arbitrators, threshold)?;
         for arbitrator in arbitrators.iter() {
